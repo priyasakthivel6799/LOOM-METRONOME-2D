@@ -263,11 +263,13 @@
       const pivotX = Math.round(pendulum.pivotX);
       const bobX = Math.round(pendulum.bobX);
       const bobY = Math.round(pendulum.bobY);
+      const selected = player.grabbedPendulum === pendulum;
 
       block(pivotX - 6, 55, 12, 4, "#382f2a");
-      block(pivotX - 5, 55, 10, 2, "#a77a4a");
-      block(pivotX - 4, 58, 2, 2, "#e2b960");
-      block(pivotX + 3, 58, 2, 2, "#e2b960");
+      block(pivotX - 5, 55, 10, 2, selected ? "#f2d189" : "#a77a4a");
+      block(pivotX - 4, 58, 2, 2, selected ? "#fff0bc" : "#e2b960");
+      block(pivotX + 3, 58, 2, 2, selected ? "#fff0bc" : "#e2b960");
+      block(pivotX + 5, 56, 1, 3, pendulum.pivotVelocity === 0 ? "#72533a" : "#d6ac60");
       block(pivotX - 2, pendulum.pivotY - 2, 4, 4, "#46372f");
       block(pivotX - 1, pendulum.pivotY - 1, 2, 2, "#ead08d");
 
@@ -284,6 +286,22 @@
     }
   }
 
+  function drawInteractionPrompt() {
+    const target = player.grabbedPendulum || getNearestPendulum();
+    if (!target) return;
+
+    const label = player.grabbedPendulum ? "A/D" : "E";
+    const x = Math.round(player.grabbedPendulum ? target.pivotX : target.bobX);
+    const y = Math.round(player.grabbedPendulum ? target.pivotY - 11 : target.bobY - 11);
+    block(x - 9, y - 4, 18, 8, "#49382f");
+    block(x - 8, y - 3, 16, 6, player.grabbedPendulum ? "#f2d189" : "#f0e2bd");
+    art.fillStyle = "#49382f";
+    art.font = "5px monospace";
+    art.textAlign = "center";
+    art.textBaseline = "middle";
+    art.fillText(label, x, y);
+  }
+
   function update(deltaTime) {
     player.animationTime += deltaTime;
     player.hitCooldown = Math.max(0, player.hitCooldown - deltaTime);
@@ -292,11 +310,13 @@
     }
 
     const horizontal = getHorizontalInput();
-    if (horizontal !== 0) {
+    if (horizontal !== 0 && !player.grabbedPendulum) {
       player.facing = horizontal;
     }
 
-    if (player.slideTime > 0) {
+    if (player.grabbedPendulum) {
+      player.velocityX = 0;
+    } else if (player.slideTime > 0) {
       player.slideTime = Math.max(0, player.slideTime - deltaTime);
       player.velocityX = player.slideDirection * SLIDE_SPEED;
     } else {
@@ -331,13 +351,15 @@
       resolvePendulumCollision(pendulum);
     }
 
-    player.action = player.slideTime > 0
-      ? "slide"
-      : !player.onGround
-        ? "jump"
-        : Math.abs(player.velocityX) > 1
-          ? "running"
-          : "idle";
+    player.action = player.grabbedPendulum
+      ? "interacting"
+      : player.slideTime > 0
+        ? "slide"
+        : !player.onGround
+          ? "jump"
+          : Math.abs(player.velocityX) > 1
+            ? "running"
+            : "idle";
   }
 
   function drawRug(x, y, width, height, colors) {
@@ -596,7 +618,12 @@
     ];
 
     const arms = armPoses[frame];
-    if (jumpPose) {
+    if (player.action === "interacting") {
+      block(x + 3, y + 9, 6, 3, palette.suitShade);
+      block(x + 4, y + 8, 3, 2, palette.suitLight);
+      block(x + 15, y + 9, 5, 3, palette.suitShade);
+      block(x + 18, y + 8, 2, 2, palette.skin);
+    } else if (jumpPose) {
       block(x + 1, y + 9, 5, 2, palette.scarf);
       block(x + 3, y + 7, 3, 3, palette.suit);
       block(x + 16, y + 7, 3, 3, palette.suit);
@@ -653,6 +680,7 @@
     drawLoft();
     drawPendulums();
     drawRacer();
+    drawInteractionPrompt();
     context.clearRect(0, 0, WIDTH, HEIGHT);
     context.drawImage(artCanvas, 0, 0, WIDTH, HEIGHT);
   }
