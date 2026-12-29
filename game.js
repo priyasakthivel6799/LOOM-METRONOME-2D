@@ -30,6 +30,11 @@
 
   const canvas = document.getElementById("game");
   const soundToggle = document.getElementById("sound-toggle");
+  const hudLevel = document.getElementById("hud-level");
+  const hudScore = document.getElementById("hud-score");
+  const hudThreads = document.getElementById("hud-threads");
+  const hudTempo = document.getElementById("hud-tempo");
+  const hudBeat = document.getElementById("hud-beat");
   const context = canvas.getContext("2d");
   const artCanvas = document.createElement("canvas");
   artCanvas.width = ART_WIDTH;
@@ -166,6 +171,14 @@
 
   function getDifficultyMultiplier() {
     return Math.min(2.2, 1 + (level - 1) * 0.12);
+  }
+
+  function updateHud() {
+    hudLevel.textContent = String(level);
+    hudScore.textContent = String(score);
+    hudThreads.textContent = `${collectibles.filter((collectible) => collectible.collected).length} / ${collectibles.length}`;
+    hudTempo.textContent = `${METRONOME_BPM} BPM`;
+    hudBeat.textContent = `${beatCount % 4 + 1} / 4`;
   }
 
   function updateSoundToggle() {
@@ -386,6 +399,7 @@
     player.queuedBeatJump = false;
     player.slideTime = 0;
     player.supportPlatform = null;
+    updateHud();
   }
 
   function updateCollectibles() {
@@ -398,6 +412,7 @@
       if (distance > 13) continue;
       collectible.collected = true;
       score += 100 * level;
+      updateHud();
       playTone(1040, 0.1, "sine", 0.035);
       spawnBurst(collectible.x + 3, collectible.y + 4, 8, ["#fff0bc", collectible.color, "#d7f36a"], 26, 19);
     }
@@ -680,6 +695,7 @@
     if (currentBeat > previousBeat) {
       beatCount += currentBeat - previousBeat;
       beatPulse = 1;
+      updateHud();
       for (let beat = previousBeat; beat < currentBeat; beat += 1) {
         playTone(beat % 4 === 0 ? 880 : 620, 0.045, "square", 0.018);
       }
@@ -1153,6 +1169,7 @@
 
   soundToggle.addEventListener("click", toggleAudio);
   updateSoundToggle();
+  updateHud();
   window.addEventListener("keydown", handleKeyDown);
   window.addEventListener("keyup", (event) => {
     const key = event.key.toLowerCase();

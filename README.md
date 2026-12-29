@@ -4,7 +4,7 @@ A dependency-free, single-screen HTML5 Canvas game with a hand-drawn pixel-art w
 
 ## Run
 
-Open `index.html` in a modern browser. Run with **A/D** or **Left/Right**, jump with **W**, **Up**, or **Space**, and slide with **S**, **Down**, or **Shift**. Jumping uses gravity and can only start from a supporting surface. Ride the three vertical lifts, jump between their decks, and safely drop back to the floor. Press **E** near a pendulum weight to grab or release its trolley; while grabbed, use **A/D** or **Left/Right** to smoothly move it along its track. Avoid the gravity-driven pendulum weights; collisions knock the racer back. The player has idle, four-frame running, jumping, and sliding poses, all drawn inside a consistent sprite frame.
+Open `index.html` in a modern browser. Run with **A/D** or **Left/Right**, jump with **W**, **Up**, or **Space**, and slide with **S**, **Down**, or **Shift**. Jumping supports a short input buffer, coyote time, and variable height; jumping on the beat adds a small boost. Ride the moving lifts, jump between their decks, and safely drop back to the floor. Press **E** near a pendulum weight to grab or release its trolley; while grabbed, use **A/D** or **Left/Right** to move it along its track. Avoid the pendulum weights and collect all three thread spools to progress; each level increases motion speed up to a cap. The HUD tracks level, score, threads, and tempo. Sound is synchronized to the beat and can be toggled with the sound button; it starts after browser interaction. The player has idle, four-frame running, jumping, and sliding poses, with landing and impact effects.
 
 ## Structure
 
