@@ -29,6 +29,7 @@
   const PENDULUM_INTERACTION_RANGE = 12;
 
   const canvas = document.getElementById("game");
+  const soundToggle = document.getElementById("sound-toggle");
   const context = canvas.getContext("2d");
   const artCanvas = document.createElement("canvas");
   artCanvas.width = ART_WIDTH;
@@ -56,6 +57,9 @@
     action: "idle",
   };
   const particles = [];
+  const AudioContextType = window.AudioContext || window.webkitAudioContext;
+  let audioEnabled = Boolean(AudioContextType);
+  let audioContext = null;
   const pendulums = [
     {
       homeX: 75,
@@ -152,6 +156,46 @@
   let beatCount = 0;
   let beatPulse = 0;
 
+  function updateSoundToggle() {
+    soundToggle.textContent = audioEnabled ? "Sound on" : "Sound off";
+    soundToggle.setAttribute("aria-pressed", String(audioEnabled));
+    soundToggle.disabled = !AudioContextType;
+    if (!AudioContextType) soundToggle.textContent = "Sound unavailable";
+  }
+
+  function enableAudio() {
+    if (!audioEnabled || !AudioContextType) return;
+    if (!audioContext) audioContext = new AudioContextType();
+    if (audioContext.state === "suspended") {
+      audioContext.resume().catch(() => {
+        audioEnabled = false;
+        updateSoundToggle();
+      });
+    }
+  }
+
+  function playTone(frequency, duration, waveform, volume) {
+    if (!audioEnabled || !audioContext || audioContext.state !== "running") return;
+    const now = audioContext.currentTime;
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    oscillator.type = waveform;
+    oscillator.frequency.setValueAtTime(frequency, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(volume, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+    oscillator.start(now);
+    oscillator.stop(now + duration);
+  }
+
+  function toggleAudio() {
+    audioEnabled = !audioEnabled;
+    updateSoundToggle();
+    if (audioEnabled) enableAudio();
+  }
+
   function block(x, y, width, height, color) {
     art.fillStyle = color;
     art.fillRect(x, y, width, height);
@@ -183,6 +227,7 @@
   }
 
   function handleKeyDown(event) {
+    enableAudio();
     const key = event.key.toLowerCase();
     if (["arrowleft", "arrowright", "a", "d"].includes(key)) {
       event.preventDefault();
@@ -386,6 +431,7 @@
     const bobVelocityX = pendulum.pivotVelocity
       + pendulum.length * Math.cos(pendulum.angle) * pendulum.angularVelocity;
     if (player.grabbedPendulum) {
+      playTone(680, 0.08, "triangle", 0.035);
       spawnBurst(player.x, player.y - 10, 7, ["#fff0bc", "#d7f36a", "#f0d18a"], 24, 18);
       const direction = Math.sign(pendulum.bobX - player.x) || -Math.sign(bobVelocityX) || 1;
       pendulum.angularVelocity += direction * 0.45;
@@ -394,6 +440,7 @@
     }
 
     const direction = Math.sign(player.x - pendulum.bobX) || -Math.sign(bobVelocityX) || 1;
+    playTone(150, 0.18, "sawtooth", 0.045);
     spawnBurst(player.x, player.y - 10, 9, ["#fff0bc", "#d7f36a", "#f18a60"], 38, 25);
     releasePendulum();
     player.velocityX = direction * 84;
@@ -557,6 +604,9 @@
     if (currentBeat > previousBeat) {
       beatCount += currentBeat - previousBeat;
       beatPulse = 1;
+      for (let beat = previousBeat; beat < currentBeat; beat += 1) {
+        playTone(beat % 4 === 0 ? 880 : 620, 0.045, "square", 0.018);
+      }
     } else {
       beatPulse = Math.max(0, beatPulse - deltaTime * 4);
     }
@@ -648,6 +698,7 @@
     }
 
     if (!wasGrounded && player.onGround) {
+      playTone(260, 0.07, "sine", 0.025);
       spawnBurst(player.x, player.y - 1, 5, ["#d8bd8b", "#a98963", "#f0d18a"], 18, 12);
     }
 
@@ -669,6 +720,7 @@
       player.coyoteTime = 0;
       player.jumpBufferTime = 0;
       player.queuedBeatJump = false;
+      playTone(player.beatJumpFlash > 0 ? 740 : 420, 0.09, "triangle", 0.03);
     }
 
     player.action = player.grabbedPendulum
@@ -1018,6 +1070,8 @@
     window.requestAnimationFrame(frame);
   }
 
+  soundToggle.addEventListener("click", toggleAudio);
+  updateSoundToggle();
   window.addEventListener("keydown", handleKeyDown);
   window.addEventListener("keyup", (event) => {
     const key = event.key.toLowerCase();

@@ -56,6 +56,26 @@ h1 span {
   color: #d7f36a;
 }
 
+.sound-toggle {
+  padding: 7px 10px;
+  border: 1px solid #35403c;
+  border-radius: 4px;
+  background: #24211e;
+  color: #d8dfd9;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.sound-toggle:hover,
+.sound-toggle:focus-visible {
+  border-color: #d7f36a;
+  outline: none;
+}
+
 .game-frame {
   overflow: hidden;
   border: 1px solid #2a3531;
