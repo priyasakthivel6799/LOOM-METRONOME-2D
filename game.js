@@ -16,6 +16,7 @@
   const PLAYER_FRICTION = 420;
   const SLIDE_SPEED = 96;
   const SLIDE_DURATION = 0.32;
+  const PENDULUM_DAMPING = 0.045;
 
   const canvas = document.getElementById("game");
   const context = canvas.getContext("2d");
@@ -34,8 +35,35 @@
     slideTime: 0,
     onGround: true,
     animationTime: 0,
+    hitCooldown: 0,
     action: "idle",
   };
+  const pendulums = [
+    {
+      homeX: 75,
+      slideAmplitude: 35,
+      slideRate: 0.52,
+      slidePhase: 0.2,
+      pivotY: 62,
+      length: 58,
+      angle: 0.85,
+      angularVelocity: 0,
+      radius: 5,
+      accent: "#d6ac60"
+    },
+    {
+      homeX: 165,
+      slideAmplitude: 35,
+      slideRate: 0.46,
+      slidePhase: 2.3,
+      pivotY: 62,
+      length: 58,
+      angle: -0.95,
+      angularVelocity: 0,
+      radius: 5,
+      accent: "#76a99b"
+    }
+  ];
 
   let previousTime = 0;
 
@@ -91,8 +119,97 @@
     return Math.max(value - amount, target);
   }
 
+  function updatePendulum(pendulum, deltaTime) {
+    pendulum.slidePhase += pendulum.slideRate * deltaTime;
+    pendulum.pivotX = pendulum.homeX + pendulum.slideAmplitude * Math.sin(pendulum.slidePhase);
+    pendulum.pivotVelocity = pendulum.slideAmplitude * pendulum.slideRate * Math.cos(pendulum.slidePhase);
+    const pivotAcceleration = -pendulum.slideAmplitude * pendulum.slideRate ** 2 * Math.sin(pendulum.slidePhase);
+    const angularAcceleration = (
+      -GRAVITY * Math.sin(pendulum.angle)
+      - pivotAcceleration * Math.cos(pendulum.angle)
+    ) / pendulum.length - PENDULUM_DAMPING * pendulum.angularVelocity;
+
+    pendulum.angularVelocity += angularAcceleration * deltaTime;
+    pendulum.angle += pendulum.angularVelocity * deltaTime;
+    pendulum.bobX = pendulum.pivotX + pendulum.length * Math.sin(pendulum.angle);
+    pendulum.bobY = pendulum.pivotY + pendulum.length * Math.cos(pendulum.angle);
+  }
+
+  function resolvePendulumCollision(pendulum) {
+    if (player.hitCooldown > 0) return;
+
+    const sliding = player.slideTime > 0;
+    const halfWidth = sliding ? 10 : 8;
+    const top = player.y - (sliding ? SPRITE_HEIGHT - 6 : SPRITE_HEIGHT);
+    const closestX = Math.max(player.x - halfWidth, Math.min(pendulum.bobX, player.x + halfWidth));
+    const closestY = Math.max(top, Math.min(pendulum.bobY, player.y));
+    const dx = pendulum.bobX - closestX;
+    const dy = pendulum.bobY - closestY;
+    if (dx * dx + dy * dy > pendulum.radius * pendulum.radius) return;
+
+    const bobVelocityX = pendulum.pivotVelocity
+      + pendulum.length * Math.cos(pendulum.angle) * pendulum.angularVelocity;
+    const direction = Math.sign(player.x - pendulum.bobX) || -Math.sign(bobVelocityX) || 1;
+    player.velocityX = direction * 84;
+    player.velocityY = -45;
+    player.onGround = false;
+    player.slideTime = 0;
+    player.hitCooldown = 0.7;
+  }
+
+  function drawPixelLine(x1, y1, x2, y2, color) {
+    const steps = Math.ceil(Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)));
+    for (let step = 0; step <= steps; step += 1) {
+      const progress = steps === 0 ? 0 : step / steps;
+      block(
+        Math.round(x1 + (x2 - x1) * progress),
+        Math.round(y1 + (y2 - y1) * progress),
+        1,
+        1,
+        color
+      );
+    }
+  }
+
+  function drawPendulums() {
+    block(15, 55, 210, 4, "#49382f");
+    block(17, 55, 206, 1, "#d5a866");
+    block(17, 58, 206, 1, "#8d6743");
+    for (let bolt = 22; bolt < 222; bolt += 20) {
+      block(bolt, 56, 1, 1, "#e0bc79");
+    }
+
+    for (const pendulum of pendulums) {
+      const pivotX = Math.round(pendulum.pivotX);
+      const bobX = Math.round(pendulum.bobX);
+      const bobY = Math.round(pendulum.bobY);
+
+      block(pivotX - 6, 55, 12, 4, "#382f2a");
+      block(pivotX - 5, 55, 10, 2, "#a77a4a");
+      block(pivotX - 4, 58, 2, 2, "#e2b960");
+      block(pivotX + 3, 58, 2, 2, "#e2b960");
+      block(pivotX - 2, pendulum.pivotY - 2, 4, 4, "#46372f");
+      block(pivotX - 1, pendulum.pivotY - 1, 2, 2, "#ead08d");
+
+      drawPixelLine(pendulum.pivotX, pendulum.pivotY, pendulum.bobX, pendulum.bobY - 4, "#423730");
+      drawPixelLine(pendulum.pivotX + 1, pendulum.pivotY, pendulum.bobX + 1, pendulum.bobY - 4, "#ab8959");
+
+      block(bobX - 5, bobY - 4, 10, 8, "#3e342e");
+      block(bobX - 4, bobY - 5, 8, 2, "#d2ab67");
+      block(bobX - 4, bobY - 3, 8, 6, "#71553a");
+      block(bobX - 3, bobY - 2, 6, 4, pendulum.accent);
+      block(bobX - 2, bobY - 1, 2, 2, "#f0d18a");
+      block(bobX + 2, bobY - 2, 1, 4, "#4a3930");
+      block(bobX - 2, bobY + 4, 4, 2, "#45352d");
+    }
+  }
+
   function update(deltaTime) {
     player.animationTime += deltaTime;
+    player.hitCooldown = Math.max(0, player.hitCooldown - deltaTime);
+    for (const pendulum of pendulums) {
+      updatePendulum(pendulum, deltaTime);
+    }
 
     const horizontal = getHorizontalInput();
     if (horizontal !== 0) {
@@ -128,6 +245,10 @@
       player.onGround = true;
     } else {
       player.onGround = false;
+    }
+
+    for (const pendulum of pendulums) {
+      resolvePendulumCollision(pendulum);
     }
 
     player.action = player.slideTime > 0
@@ -347,15 +468,18 @@
       boot: "#473b38",
       bootLight: "#f1d08a"
     };
+    if (player.hitCooldown > 0 && Math.floor(player.animationTime * 16) % 2 === 0) {
+      palette.helmet = "#fff0bc";
+    }
     const x = Math.round(player.x - SPRITE_WIDTH / 2);
-    const groundY = Math.round(player.y);
+    const feetY = Math.round(player.y);
     const idleBob = player.action === "idle"
       ? Math.round((Math.sin(player.animationTime * 5) + 1) / 2)
       : 0;
-    const y = groundY - SPRITE_HEIGHT - idleBob;
+    const y = feetY - SPRITE_HEIGHT - idleBob;
 
-    block(Math.round(player.x - 4), groundY - 1, 8, 2, "#483a30");
-    block(Math.round(player.x - 2), groundY - 1, 4, 1, "rgba(224, 185, 113, 0.35)");
+    block(Math.round(player.x - 4), GROUND_Y - 1, 8, 2, "#483a30");
+    block(Math.round(player.x - 2), GROUND_Y - 1, 4, 1, "rgba(224, 185, 113, 0.35)");
 
     if (player.action === "slide") {
       block(x + 2, y + 13, 5, 3, palette.scarf);
@@ -447,6 +571,7 @@
 
   function draw() {
     drawLoft();
+    drawPendulums();
     drawRacer();
     context.clearRect(0, 0, WIDTH, HEIGHT);
     context.drawImage(artCanvas, 0, 0, WIDTH, HEIGHT);

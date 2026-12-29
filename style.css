@@ -92,6 +92,10 @@ canvas {
   vertical-align: 1px;
 }
 
+.hazard-warning {
+  color: #d8a35d;
+}
+
 kbd {
   display: inline-grid;
   min-width: 19px;
