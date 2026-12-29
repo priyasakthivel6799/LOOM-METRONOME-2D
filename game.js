@@ -8,9 +8,14 @@
   const SPRITE_WIDTH = 22;
   const SPRITE_HEIGHT = 22;
   const PLAYER_HALF_WIDTH = SPRITE_WIDTH / 2;
-  const JUMP_DURATION = 0.66;
-  const JUMP_HEIGHT = 9;
-  const PLAYER_SPEED = 48;
+  const GROUND_Y = ART_HEIGHT - 1;
+  const GRAVITY = 145;
+  const JUMP_VELOCITY = -68;
+  const PLAYER_SPEED = 58;
+  const PLAYER_ACCELERATION = 320;
+  const PLAYER_FRICTION = 420;
+  const SLIDE_SPEED = 96;
+  const SLIDE_DURATION = 0.32;
 
   const canvas = document.getElementById("game");
   const context = canvas.getContext("2d");
@@ -21,10 +26,15 @@
   const keysDown = new Set();
   const player = {
     x: ART_WIDTH / 2,
-    y: 120,
+    y: GROUND_Y,
+    velocityX: 0,
+    velocityY: 0,
+    facing: 1,
+    slideDirection: 1,
+    slideTime: 0,
+    onGround: true,
     animationTime: 0,
     action: "idle",
-    actionTime: 0
   };
 
   let previousTime = 0;
@@ -44,59 +54,89 @@
 
   function handleKeyDown(event) {
     const key = event.key.toLowerCase();
-    if (["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d"].includes(key)) {
+    if (["arrowleft", "arrowright", "a", "d"].includes(key)) {
       event.preventDefault();
       keysDown.add(key);
     }
 
-    if (event.code === "Space") {
+    if (event.code === "Space" || key === "arrowup" || key === "w") {
       event.preventDefault();
-      if (!event.repeat && player.action !== "jump") {
-        player.action = "jump";
-        player.actionTime = JUMP_DURATION;
+      if (!event.repeat && player.onGround) {
+        player.velocityY = JUMP_VELOCITY;
+        player.onGround = false;
       }
     }
 
-    if (key === "shift") {
+    if (key === "arrowdown" || key === "s" || key === "shift") {
       event.preventDefault();
       keysDown.add(key);
+      if (!event.repeat && player.onGround && player.slideTime === 0) {
+        const horizontal = getHorizontalInput();
+        player.slideDirection = horizontal || player.facing;
+        player.facing = player.slideDirection;
+        player.velocityX = player.slideDirection * SLIDE_SPEED;
+        player.slideTime = SLIDE_DURATION;
+      }
     }
   }
 
+  function getHorizontalInput() {
+    const left = keysDown.has("arrowleft") || keysDown.has("a");
+    const right = keysDown.has("arrowright") || keysDown.has("d");
+    return Number(right) - Number(left);
+  }
+
+  function approach(value, target, amount) {
+    if (value < target) return Math.min(value + amount, target);
+    return Math.max(value - amount, target);
+  }
+
   function update(deltaTime) {
-    let horizontal = 0;
-    let vertical = 0;
-
-    if (keysDown.has("arrowleft") || keysDown.has("a")) horizontal -= 1;
-    if (keysDown.has("arrowright") || keysDown.has("d")) horizontal += 1;
-    if (keysDown.has("arrowup") || keysDown.has("w")) vertical -= 1;
-    if (keysDown.has("arrowdown") || keysDown.has("s")) vertical += 1;
-
-    if (horizontal !== 0 && vertical !== 0) {
-      const diagonalScale = Math.SQRT1_2;
-      horizontal *= diagonalScale;
-      vertical *= diagonalScale;
-    }
-
     player.animationTime += deltaTime;
-    if (player.action === "jump") {
-      player.actionTime -= deltaTime;
-      if (player.actionTime <= 0) {
-        player.action = "idle";
-      }
+
+    const horizontal = getHorizontalInput();
+    if (horizontal !== 0) {
+      player.facing = horizontal;
     }
-    if (player.action !== "jump") {
-      player.action = keysDown.has("shift")
-        ? "slide"
-        : horizontal !== 0 || vertical !== 0
+
+    if (player.slideTime > 0) {
+      player.slideTime = Math.max(0, player.slideTime - deltaTime);
+      player.velocityX = player.slideDirection * SLIDE_SPEED;
+    } else {
+      const targetVelocity = horizontal * PLAYER_SPEED;
+      const acceleration = horizontal === 0 ? PLAYER_FRICTION : PLAYER_ACCELERATION;
+      player.velocityX = approach(player.velocityX, targetVelocity, acceleration * deltaTime);
+    }
+
+    player.velocityY += GRAVITY * deltaTime;
+    player.x += player.velocityX * deltaTime;
+    player.y += player.velocityY * deltaTime;
+
+    const leftBound = PLAYER_HALF_WIDTH;
+    const rightBound = ART_WIDTH - PLAYER_HALF_WIDTH;
+    if (player.x <= leftBound) {
+      player.x = leftBound;
+      player.velocityX = Math.max(0, player.velocityX);
+    } else if (player.x >= rightBound) {
+      player.x = rightBound;
+      player.velocityX = Math.min(0, player.velocityX);
+    }
+
+    if (player.y >= GROUND_Y) {
+      player.y = GROUND_Y;
+      player.velocityY = 0;
+      player.onGround = true;
+    } else {
+      player.onGround = false;
+    }
+
+    player.action = player.slideTime > 0
+      ? "slide"
+      : !player.onGround
+        ? "jump"
+        : Math.abs(player.velocityX) > 1
           ? "running"
           : "idle";
-    }
-
-    player.x += horizontal * PLAYER_SPEED * deltaTime;
-    player.y += vertical * PLAYER_SPEED * deltaTime;
-    player.x = Math.max(PLAYER_HALF_WIDTH, Math.min(ART_WIDTH - PLAYER_HALF_WIDTH, player.x));
-    player.y = Math.max(SPRITE_HEIGHT + JUMP_HEIGHT, Math.min(ART_HEIGHT - 1, player.y));
   }
 
   function drawRug(x, y, width, height, colors) {
@@ -309,14 +349,10 @@
     };
     const x = Math.round(player.x - SPRITE_WIDTH / 2);
     const groundY = Math.round(player.y);
-    const jumpProgress = player.action === "jump"
-      ? 1 - player.actionTime / JUMP_DURATION
-      : 0;
-    const jumpOffset = Math.round(Math.sin(jumpProgress * Math.PI) * JUMP_HEIGHT);
     const idleBob = player.action === "idle"
       ? Math.round((Math.sin(player.animationTime * 5) + 1) / 2)
       : 0;
-    const y = groundY - SPRITE_HEIGHT - jumpOffset - idleBob;
+    const y = groundY - SPRITE_HEIGHT - idleBob;
 
     block(Math.round(player.x - 4), groundY - 1, 8, 2, "#483a30");
     block(Math.round(player.x - 2), groundY - 1, 4, 1, "rgba(224, 185, 113, 0.35)");
@@ -341,7 +377,7 @@
 
     const running = player.action === "running";
     const frame = running ? Math.floor(player.animationTime * 11) % 4 : 0;
-    const jumpPose = player.action === "jump";
+    const jumpPose = !player.onGround;
     const armPoses = [
       [[4, 9, 3, 4], [15, 9, 3, 4]],
       [[4, 8, 3, 4], [15, 11, 3, 4]],

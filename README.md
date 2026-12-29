@@ -4,7 +4,7 @@ A dependency-free, single-screen HTML5 Canvas game with a hand-drawn pixel-art w
 
 ## Run
 
-Open `index.html` in a modern browser. Guide the racer around the loft with **WASD** or the **arrow keys**, press **Space** to jump, and hold **Shift** to slide. The player has idle, four-frame running, jumping, and sliding poses, all drawn inside a consistent sprite frame.
+Open `index.html` in a modern browser. Run with **A/D** or **Left/Right**, jump with **W**, **Up**, or **Space**, and slide with **S**, **Down**, or **Shift**. Jumping uses gravity and can only start from the floor. Horizontal acceleration, sliding momentum, and canvas-edge collision keep movement smooth and bounded. The player has idle, four-frame running, jumping, and sliding poses, all drawn inside a consistent sprite frame.
 
 ## Structure
 
