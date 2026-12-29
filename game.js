@@ -270,6 +270,11 @@
   }
 
   function updatePendulum(pendulum, deltaTime) {
+    const initialBobX = pendulum.pivotX + pendulum.length * Math.sin(pendulum.angle);
+    const initialBobY = pendulum.pivotY + pendulum.length * Math.cos(pendulum.angle);
+    pendulum.previousBobX = Number.isFinite(pendulum.bobX) ? pendulum.bobX : initialBobX;
+    pendulum.previousBobY = Number.isFinite(pendulum.bobY) ? pendulum.bobY : initialBobY;
+
     let pivotAcceleration;
     if (player.grabbedPendulum === pendulum) {
       const previousVelocity = pendulum.pivotVelocity;
@@ -311,7 +316,7 @@
     pendulum.bobY = pendulum.pivotY + pendulum.length * Math.cos(pendulum.angle);
   }
 
-  function resolvePendulumCollision(pendulum) {
+  function resolvePendulumCollision(pendulum, previousPlayerX, previousPlayerY) {
     if (player.hitCooldown > 0 || player.grabbedPendulum === pendulum) return;
 
     const sliding = player.slideTime > 0;
@@ -321,7 +326,22 @@
     const closestY = Math.max(top, Math.min(pendulum.bobY, player.y));
     const dx = pendulum.bobX - closestX;
     const dy = pendulum.bobY - closestY;
-    if (dx * dx + dy * dy > pendulum.radius * pendulum.radius) return;
+    const overlapsNow = dx * dx + dy * dy <= pendulum.radius * pendulum.radius;
+    const relativeStartX = pendulum.previousBobX - previousPlayerX;
+    const relativeStartY = pendulum.previousBobY - previousPlayerY;
+    const relativeEndX = pendulum.bobX - player.x;
+    const relativeEndY = pendulum.bobY - player.y;
+    const crossedDuringFrame = segmentIntersectsAabb(
+      relativeStartX,
+      relativeStartY,
+      relativeEndX,
+      relativeEndY,
+      -halfWidth - pendulum.radius,
+      -SPRITE_HEIGHT - pendulum.radius + (sliding ? 6 : 0),
+      halfWidth + pendulum.radius,
+      pendulum.radius
+    );
+    if (!overlapsNow && !crossedDuringFrame) return;
 
     const bobVelocityX = pendulum.pivotVelocity
       + pendulum.length * Math.cos(pendulum.angle) * pendulum.angularVelocity;
@@ -372,8 +392,36 @@
   }
 
   function overlapsPlatformHorizontally(platform) {
-    return player.x + PLAYER_HALF_WIDTH > platform.x
-      && player.x - PLAYER_HALF_WIDTH < platform.x + platform.width;
+    const playerLeft = Math.min(player.previousX, player.x) - PLAYER_HALF_WIDTH;
+    const playerRight = Math.max(player.previousX, player.x) + PLAYER_HALF_WIDTH;
+    const platformLeft = Math.min(platform.previousX, platform.x);
+    const platformRight = Math.max(platform.previousX, platform.x) + platform.width;
+    return playerRight > platformLeft && playerLeft < platformRight;
+  }
+
+  function segmentIntersectsAabb(x1, y1, x2, y2, minX, minY, maxX, maxY) {
+    let start = 0;
+    let end = 1;
+    const deltaX = x2 - x1;
+    const deltaY = y2 - y1;
+
+    for (const [origin, delta, minimum, maximum] of [
+      [x1, deltaX, minX, maxX],
+      [y1, deltaY, minY, maxY]
+    ]) {
+      if (Math.abs(delta) < 0.000001) {
+        if (origin < minimum || origin > maximum) return false;
+        continue;
+      }
+
+      const first = (minimum - origin) / delta;
+      const second = (maximum - origin) / delta;
+      start = Math.max(start, Math.min(first, second));
+      end = Math.min(end, Math.max(first, second));
+      if (start > end) return false;
+    }
+
+    return true;
   }
 
   function drawPlatforms() {
@@ -457,6 +505,8 @@
   }
 
   function update(deltaTime) {
+    player.previousX = player.x;
+    const previousPlayerY = player.y;
     const previousBeat = Math.floor(gameTime / BEAT_DURATION);
     gameTime += deltaTime;
     const currentBeat = Math.floor(gameTime / BEAT_DURATION);
@@ -513,7 +563,7 @@
       player.velocityX = Math.min(0, player.velocityX);
     }
 
-    const previousFeetY = player.y;
+    const previousFeetY = previousPlayerY;
     if (player.supportPlatform && overlapsPlatformHorizontally(player.supportPlatform)) {
       player.y = player.supportPlatform.topY;
       player.velocityY = 0;
@@ -533,9 +583,11 @@
       for (const platform of platforms) {
         if (!overlapsPlatformHorizontally(platform)) continue;
 
-        const landedOnTop = player.velocityY >= 0
-          && previousFeetY <= platform.previousTopY
-          && player.y >= platform.topY;
+        const previousRelativeFeet = previousFeetY - platform.previousTopY;
+        const currentRelativeFeet = player.y - platform.topY;
+        const landedOnTop = player.velocityY >= platform.velocityY
+          && previousRelativeFeet <= 0
+          && currentRelativeFeet >= 0;
         const liftedFromFloor = platform.velocityY < 0
           && previousFeetY >= platform.previousTopY
           && previousFeetY - platform.previousTopY <= PLATFORM_HEIGHT + 1
@@ -552,7 +604,7 @@
     }
 
     for (const pendulum of pendulums) {
-      resolvePendulumCollision(pendulum);
+      resolvePendulumCollision(pendulum, player.previousX, previousPlayerY);
     }
 
     if (
