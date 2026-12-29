@@ -88,7 +88,12 @@
   const platforms = [
     {
       x: 24,
+      baseX: 24,
       width: 36,
+      horizontalAmplitude: 0,
+      horizontalPhase: 0,
+      horizontalRate: 0,
+      previousX: 24,
       topMin: 102,
       topMax: GROUND_Y,
       centerY: 118,
@@ -102,7 +107,12 @@
     },
     {
       x: 102,
+      baseX: 102,
       width: 36,
+      horizontalAmplitude: 7,
+      horizontalPhase: 0,
+      horizontalRate: 0.8,
+      previousX: 102,
       topMin: 86,
       topMax: GROUND_Y,
       centerY: 110,
@@ -116,7 +126,12 @@
     },
     {
       x: 180,
+      baseX: 180,
       width: 36,
+      horizontalAmplitude: 0,
+      horizontalPhase: 0,
+      horizontalRate: 0,
+      previousX: 180,
       topMin: 102,
       topMax: GROUND_Y,
       centerY: 118,
@@ -342,9 +357,15 @@
   }
 
   function updatePlatform(platform, deltaTime) {
+    platform.previousX = platform.x;
     platform.previousTopY = platform.topY;
     platform.phase += platform.rate * deltaTime;
+    platform.horizontalPhase += platform.horizontalRate * deltaTime;
+    platform.x = platform.baseX + platform.horizontalAmplitude * Math.sin(platform.horizontalPhase);
     platform.topY = platform.centerY + platform.amplitude * Math.sin(platform.phase);
+    platform.velocityX = deltaTime > 0
+      ? (platform.x - platform.previousX) / deltaTime
+      : 0;
     platform.velocityY = deltaTime > 0
       ? (platform.topY - platform.previousTopY) / deltaTime
       : 0;
@@ -359,8 +380,8 @@
     for (const platform of platforms) {
       const guideTop = platform.topMin - 5;
       const guideHeight = GROUND_Y - guideTop;
-      const leftGuide = platform.x + 3;
-      const rightGuide = platform.x + platform.width - 5;
+      const leftGuide = platform.baseX + 3;
+      const rightGuide = platform.baseX + platform.width - 5;
       block(leftGuide, guideTop, 2, guideHeight, "#49382f");
       block(leftGuide, guideTop, 1, guideHeight, "#bd8951");
       block(rightGuide, guideTop, 2, guideHeight, "#49382f");
@@ -371,7 +392,7 @@
         block(rightGuide, linkY + 2, 2, 1, "#e0bd79");
       }
 
-      drawGear(platform.x + Math.floor(platform.width / 2), guideTop + 2, platform.accent);
+      drawGear(platform.baseX + Math.floor(platform.width / 2), guideTop + 2, platform.accent);
 
       const platformY = Math.round(platform.topY);
       block(platform.x, platformY, platform.width, PLATFORM_HEIGHT, "#49382f");
@@ -458,6 +479,10 @@
     }
     for (const pendulum of pendulums) {
       updatePendulum(pendulum, deltaTime);
+    }
+
+    if (player.supportPlatform) {
+      player.x += player.supportPlatform.velocityX * deltaTime;
     }
 
     const horizontal = getHorizontalInput();
