@@ -55,6 +55,7 @@
     supportPlatform: null,
     action: "idle",
   };
+  const particles = [];
   const pendulums = [
     {
       homeX: 75,
@@ -255,6 +256,45 @@
     player.velocityX = 0;
   }
 
+  function spawnBurst(x, y, count, colors, speed, lift) {
+    for (let index = 0; index < count; index += 1) {
+      const angle = Math.PI * 2 * index / count;
+      const variation = 0.65 + Math.random() * 0.7;
+      const lifetime = 0.18 + Math.random() * 0.22;
+      particles.push({
+        x,
+        y,
+        velocityX: Math.cos(angle) * speed * variation,
+        velocityY: Math.sin(angle) * speed * variation - lift,
+        life: lifetime,
+        maxLife: lifetime,
+        color: colors[index % colors.length],
+        size: index % 3 === 0 ? 2 : 1,
+      });
+    }
+  }
+
+  function updateParticles(deltaTime) {
+    for (let index = particles.length - 1; index >= 0; index -= 1) {
+      const particle = particles[index];
+      particle.life -= deltaTime;
+      if (particle.life <= 0) {
+        particles.splice(index, 1);
+        continue;
+      }
+      particle.velocityY += GRAVITY * 0.45 * deltaTime;
+      particle.x += particle.velocityX * deltaTime;
+      particle.y += particle.velocityY * deltaTime;
+    }
+  }
+
+  function drawParticles() {
+    for (const particle of particles) {
+      if (particle.life / particle.maxLife < 0.45 && Math.floor(particle.life * 30) % 2 === 0) continue;
+      block(Math.round(particle.x), Math.round(particle.y), particle.size, particle.size, particle.color);
+    }
+  }
+
   function togglePendulumInteraction() {
     if (player.grabbedPendulum) {
       releasePendulum();
@@ -346,6 +386,7 @@
     const bobVelocityX = pendulum.pivotVelocity
       + pendulum.length * Math.cos(pendulum.angle) * pendulum.angularVelocity;
     if (player.grabbedPendulum) {
+      spawnBurst(player.x, player.y - 10, 7, ["#fff0bc", "#d7f36a", "#f0d18a"], 24, 18);
       const direction = Math.sign(pendulum.bobX - player.x) || -Math.sign(bobVelocityX) || 1;
       pendulum.angularVelocity += direction * 0.45;
       player.hitCooldown = 0.45;
@@ -353,6 +394,7 @@
     }
 
     const direction = Math.sign(player.x - pendulum.bobX) || -Math.sign(bobVelocityX) || 1;
+    spawnBurst(player.x, player.y - 10, 9, ["#fff0bc", "#d7f36a", "#f18a60"], 38, 25);
     releasePendulum();
     player.velocityX = direction * 84;
     player.velocityY = -45;
@@ -507,6 +549,8 @@
   function update(deltaTime) {
     player.previousX = player.x;
     const previousPlayerY = player.y;
+    const wasGrounded = player.onGround;
+    updateParticles(deltaTime);
     const previousBeat = Math.floor(gameTime / BEAT_DURATION);
     gameTime += deltaTime;
     const currentBeat = Math.floor(gameTime / BEAT_DURATION);
@@ -601,6 +645,10 @@
           break;
         }
       }
+    }
+
+    if (!wasGrounded && player.onGround) {
+      spawnBurst(player.x, player.y - 1, 5, ["#d8bd8b", "#a98963", "#f0d18a"], 18, 12);
     }
 
     for (const pendulum of pendulums) {
@@ -956,6 +1004,7 @@
     drawRacer();
     drawInteractionPrompt();
     drawBeatCue();
+    drawParticles();
     context.clearRect(0, 0, WIDTH, HEIGHT);
     context.drawImage(artCanvas, 0, 0, WIDTH, HEIGHT);
   }
