@@ -215,7 +215,7 @@
   }
 
   function resolvePendulumCollision(pendulum) {
-    if (player.hitCooldown > 0 || player.grabbedPendulum) return;
+    if (player.hitCooldown > 0 || player.grabbedPendulum === pendulum) return;
 
     const sliding = player.slideTime > 0;
     const halfWidth = sliding ? 10 : 8;
@@ -228,6 +228,13 @@
 
     const bobVelocityX = pendulum.pivotVelocity
       + pendulum.length * Math.cos(pendulum.angle) * pendulum.angularVelocity;
+    if (player.grabbedPendulum) {
+      const direction = Math.sign(pendulum.bobX - player.x) || -Math.sign(bobVelocityX) || 1;
+      pendulum.angularVelocity += direction * 0.45;
+      player.hitCooldown = 0.45;
+      return;
+    }
+
     const direction = Math.sign(player.x - pendulum.bobX) || -Math.sign(bobVelocityX) || 1;
     releasePendulum();
     player.velocityX = direction * 84;
