@@ -5,7 +5,11 @@
   const HEIGHT = 540;
   const ART_WIDTH = 240;
   const ART_HEIGHT = 135;
-  const PLAYER_RADIUS = 5;
+  const SPRITE_WIDTH = 22;
+  const SPRITE_HEIGHT = 22;
+  const PLAYER_HALF_WIDTH = SPRITE_WIDTH / 2;
+  const JUMP_DURATION = 0.66;
+  const JUMP_HEIGHT = 9;
   const PLAYER_SPEED = 48;
 
   const canvas = document.getElementById("game");
@@ -18,7 +22,9 @@
   const player = {
     x: ART_WIDTH / 2,
     y: 120,
-    radius: PLAYER_RADIUS
+    animationTime: 0,
+    action: "idle",
+    actionTime: 0
   };
 
   let previousTime = 0;
@@ -42,6 +48,19 @@
       event.preventDefault();
       keysDown.add(key);
     }
+
+    if (event.code === "Space") {
+      event.preventDefault();
+      if (!event.repeat && player.action !== "jump") {
+        player.action = "jump";
+        player.actionTime = JUMP_DURATION;
+      }
+    }
+
+    if (key === "shift") {
+      event.preventDefault();
+      keysDown.add(key);
+    }
   }
 
   function update(deltaTime) {
@@ -59,10 +78,25 @@
       vertical *= diagonalScale;
     }
 
+    player.animationTime += deltaTime;
+    if (player.action === "jump") {
+      player.actionTime -= deltaTime;
+      if (player.actionTime <= 0) {
+        player.action = "idle";
+      }
+    }
+    if (player.action !== "jump") {
+      player.action = keysDown.has("shift")
+        ? "slide"
+        : horizontal !== 0 || vertical !== 0
+          ? "running"
+          : "idle";
+    }
+
     player.x += horizontal * PLAYER_SPEED * deltaTime;
     player.y += vertical * PLAYER_SPEED * deltaTime;
-    player.x = Math.max(player.radius, Math.min(ART_WIDTH - player.radius, player.x));
-    player.y = Math.max(player.radius, Math.min(ART_HEIGHT - player.radius, player.y));
+    player.x = Math.max(PLAYER_HALF_WIDTH, Math.min(ART_WIDTH - PLAYER_HALF_WIDTH, player.x));
+    player.y = Math.max(SPRITE_HEIGHT + JUMP_HEIGHT, Math.min(ART_HEIGHT - 1, player.y));
   }
 
   function drawRug(x, y, width, height, colors) {
@@ -258,20 +292,126 @@
     block(227, 12, 1, 1, "#ebd397");
   }
 
-  function drawShuttle() {
-    const x = Math.round(player.x);
-    const y = Math.round(player.y);
-    block(x - 4, y - 1, 7, 3, "#483329");
-    block(x - 3, y - 2, 5, 1, "#d7aa68");
-    block(x - 3, y, 5, 1, "#f1cf82");
-    block(x - 2, y - 1, 2, 2, "#bd5548");
-    block(x + 3, y - 1, 2, 3, "#ecc477");
-    block(x - 4, y + 2, 1, 1, "#70a295");
+  function drawRacer() {
+    const palette = {
+      outline: "#382e32",
+      helmet: "#c94e47",
+      helmetLight: "#f18a60",
+      helmetShade: "#873f3b",
+      skin: "#e8bd8b",
+      visor: "#83d0c4",
+      suit: "#405b70",
+      suitLight: "#7bb9aa",
+      suitShade: "#304455",
+      scarf: "#e6b958",
+      boot: "#473b38",
+      bootLight: "#f1d08a"
+    };
+    const x = Math.round(player.x - SPRITE_WIDTH / 2);
+    const groundY = Math.round(player.y);
+    const jumpProgress = player.action === "jump"
+      ? 1 - player.actionTime / JUMP_DURATION
+      : 0;
+    const jumpOffset = Math.round(Math.sin(jumpProgress * Math.PI) * JUMP_HEIGHT);
+    const idleBob = player.action === "idle"
+      ? Math.round((Math.sin(player.animationTime * 5) + 1) / 2)
+      : 0;
+    const y = groundY - SPRITE_HEIGHT - jumpOffset - idleBob;
+
+    block(Math.round(player.x - 4), groundY - 1, 8, 2, "#483a30");
+    block(Math.round(player.x - 2), groundY - 1, 4, 1, "rgba(224, 185, 113, 0.35)");
+
+    if (player.action === "slide") {
+      block(x + 2, y + 13, 5, 3, palette.scarf);
+      block(x + 5, y + 11, 6, 5, palette.outline);
+      block(x + 7, y + 10, 7, 5, palette.suit);
+      block(x + 9, y + 11, 5, 2, palette.suitLight);
+      block(x + 12, y + 14, 7, 3, palette.suitShade);
+      block(x + 15, y + 14, 5, 2, palette.boot);
+      block(x + 1, y + 17, 8, 2, palette.boot);
+      block(x + 2, y + 18, 5, 1, palette.bootLight);
+      block(x + 14, y + 9, 6, 2, palette.suitLight);
+      block(x + 4, y + 8, 7, 6, palette.outline);
+      block(x + 5, y + 7, 7, 5, palette.helmet);
+      block(x + 7, y + 6, 5, 2, palette.helmetLight);
+      block(x + 9, y + 10, 4, 2, palette.skin);
+      block(x + 10, y + 10, 3, 1, palette.visor);
+      return;
+    }
+
+    const running = player.action === "running";
+    const frame = running ? Math.floor(player.animationTime * 11) % 4 : 0;
+    const jumpPose = player.action === "jump";
+    const armPoses = [
+      [[4, 9, 3, 4], [15, 9, 3, 4]],
+      [[4, 8, 3, 4], [15, 11, 3, 4]],
+      [[5, 11, 3, 4], [14, 8, 3, 4]],
+      [[5, 10, 3, 4], [14, 10, 3, 4]]
+    ];
+    const legPoses = [
+      [[8, 15, 3, 4, 6, 19, 5], [12, 14, 3, 5, 12, 19, 5]],
+      [[8, 14, 3, 4, 6, 17, 5], [12, 15, 3, 4, 13, 18, 5]],
+      [[8, 15, 3, 4, 9, 19, 5], [12, 14, 3, 4, 13, 17, 5]],
+      [[8, 14, 3, 5, 7, 18, 5], [12, 15, 3, 4, 12, 19, 5]]
+    ];
+
+    const arms = armPoses[frame];
+    if (jumpPose) {
+      block(x + 1, y + 9, 5, 2, palette.scarf);
+      block(x + 3, y + 7, 3, 3, palette.suit);
+      block(x + 16, y + 7, 3, 3, palette.suit);
+      block(x + 2, y + 5, 3, 3, palette.skin);
+      block(x + 17, y + 5, 3, 3, palette.skin);
+    } else {
+      block(x + arms[0][0], y + arms[0][1], arms[0][2], arms[0][3], palette.suitShade);
+      block(x + arms[0][0], y + arms[0][1] + 2, 2, 2, palette.suitLight);
+      block(x + arms[1][0], y + arms[1][1], arms[1][2], arms[1][3], palette.suitShade);
+      block(x + arms[1][0] + 1, y + arms[1][1] + 2, 2, 2, palette.suitLight);
+      block(x + arms[0][0], y + arms[0][1] + arms[0][3], 2, 2, palette.skin);
+      block(x + arms[1][0] + 1, y + arms[1][1] + arms[1][3], 2, 2, palette.skin);
+    }
+
+    block(x + 7, y + 8, 9, 8, palette.outline);
+    block(x + 8, y + 8, 7, 7, palette.suit);
+    block(x + 9, y + 9, 4, 2, palette.suitLight);
+    block(x + 8, y + 12, 7, 2, palette.suitShade);
+    block(x + 9, y + 13, 5, 1, palette.scarf);
+    block(x + 9, y + 7, 5, 2, palette.skin);
+    block(x + 6, y + 9, 2, 3, palette.scarf);
+    block(x + 4, y + 10, 3, 2, palette.helmetLight);
+
+    if (jumpPose) {
+      block(x + 8, y + 15, 3, 3, palette.suitShade);
+      block(x + 12, y + 15, 3, 3, palette.suitShade);
+      block(x + 7, y + 18, 4, 2, palette.boot);
+      block(x + 13, y + 18, 4, 2, palette.boot);
+      block(x + 7, y + 18, 2, 1, palette.bootLight);
+      block(x + 13, y + 18, 2, 1, palette.bootLight);
+    } else {
+      const legs = running ? legPoses[frame] : [
+        [8, 15, 3, 5, 6, 19, 5],
+        [12, 15, 3, 5, 12, 19, 5]
+      ];
+      for (const leg of legs) {
+        block(x + leg[0], y + leg[1], leg[2], leg[3], palette.suitShade);
+        block(x + leg[4], y + leg[5], leg[6], 2, palette.boot);
+        block(x + leg[4] + 1, y + leg[5], Math.max(1, leg[6] - 2), 1, palette.bootLight);
+      }
+    }
+
+    block(x + 6, y + 2, 11, 6, palette.outline);
+    block(x + 7, y + 1, 9, 6, palette.helmet);
+    block(x + 9, y, 6, 2, palette.helmetLight);
+    block(x + 7, y + 3, 2, 3, palette.helmetShade);
+    block(x + 9, y + 5, 7, 4, palette.skin);
+    block(x + 12, y + 6, 5, 2, palette.visor);
+    block(x + 14, y + 6, 2, 1, "#e6f4ce");
+    block(x + 6, y + 3, 2, 2, palette.scarf);
   }
 
   function draw() {
     drawLoft();
-    drawShuttle();
+    drawRacer();
     context.clearRect(0, 0, WIDTH, HEIGHT);
     context.drawImage(artCanvas, 0, 0, WIDTH, HEIGHT);
   }
