@@ -18,6 +18,7 @@
   const SLIDE_DURATION = 0.32;
   const PENDULUM_DAMPING = 0.045;
   const TRACK_SLIDE_ACCELERATION = 68;
+  const PENDULUM_INTERACTION_RANGE = 12;
 
   const canvas = document.getElementById("game");
   const context = canvas.getContext("2d");
@@ -144,7 +145,7 @@
       }
     }
 
-    return nearestDistance <= 12 ? nearest : null;
+    return nearestDistance <= PENDULUM_INTERACTION_RANGE ? nearest : null;
   }
 
   function releasePendulum() {
