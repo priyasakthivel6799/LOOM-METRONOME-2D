@@ -5,12 +5,13 @@
   const HEIGHT = 540;
   const ART_WIDTH = 240;
   const ART_HEIGHT = 135;
+  const PLATFORM_HEIGHT = 4;
   const SPRITE_WIDTH = 22;
   const SPRITE_HEIGHT = 22;
   const PLAYER_HALF_WIDTH = SPRITE_WIDTH / 2;
   const GROUND_Y = ART_HEIGHT - 1;
   const GRAVITY = 145;
-  const JUMP_VELOCITY = -68;
+  const JUMP_VELOCITY = -100;
   const PLAYER_SPEED = 58;
   const PLAYER_ACCELERATION = 320;
   const PLAYER_FRICTION = 420;
@@ -29,7 +30,7 @@
   const keysDown = new Set();
   const player = {
     x: ART_WIDTH / 2,
-    y: GROUND_Y,
+    y: GROUND_Y - PLATFORM_HEIGHT,
     velocityX: 0,
     velocityY: 0,
     facing: 1,
@@ -39,6 +40,7 @@
     animationTime: 0,
     hitCooldown: 0,
     grabbedPendulum: null,
+    supportPlatform: null,
     action: "idle",
   };
   const pendulums = [
@@ -71,6 +73,51 @@
       accent: "#76a99b"
     }
   ];
+  const platforms = [
+    {
+      x: 24,
+      width: 36,
+      topMin: 102,
+      topMax: GROUND_Y,
+      centerY: 118,
+      amplitude: 16,
+      phase: Math.PI / 2,
+      rate: 0.72,
+      topY: GROUND_Y,
+      previousTopY: GROUND_Y,
+      velocityY: 0,
+      accent: "#c27a4d"
+    },
+    {
+      x: 102,
+      width: 36,
+      topMin: 86,
+      topMax: GROUND_Y,
+      centerY: 110,
+      amplitude: 24,
+      phase: Math.PI / 2,
+      rate: 0.56,
+      topY: GROUND_Y,
+      previousTopY: GROUND_Y,
+      velocityY: 0,
+      accent: "#6d9d90"
+    },
+    {
+      x: 180,
+      width: 36,
+      topMin: 102,
+      topMax: GROUND_Y,
+      centerY: 118,
+      amplitude: 16,
+      phase: Math.PI / 2,
+      rate: 0.68,
+      topY: GROUND_Y,
+      previousTopY: GROUND_Y,
+      velocityY: 0,
+      accent: "#d0a556"
+    }
+  ];
+  player.supportPlatform = platforms[1];
 
   let previousTime = 0;
 
@@ -99,6 +146,7 @@
       if (!event.repeat && player.onGround && !player.grabbedPendulum) {
         player.velocityY = JUMP_VELOCITY;
         player.onGround = false;
+        player.supportPlatform = null;
       }
     }
 
@@ -241,6 +289,7 @@
     player.velocityX = direction * 84;
     player.velocityY = -45;
     player.onGround = false;
+    player.supportPlatform = null;
     player.slideTime = 0;
     player.hitCooldown = 0.7;
   }
@@ -256,6 +305,49 @@
         1,
         color
       );
+    }
+  }
+
+  function updatePlatform(platform, deltaTime) {
+    platform.previousTopY = platform.topY;
+    platform.phase += platform.rate * deltaTime;
+    platform.topY = platform.centerY + platform.amplitude * Math.sin(platform.phase);
+    platform.velocityY = deltaTime > 0
+      ? (platform.topY - platform.previousTopY) / deltaTime
+      : 0;
+  }
+
+  function overlapsPlatformHorizontally(platform) {
+    return player.x + PLAYER_HALF_WIDTH > platform.x
+      && player.x - PLAYER_HALF_WIDTH < platform.x + platform.width;
+  }
+
+  function drawPlatforms() {
+    for (const platform of platforms) {
+      const guideTop = platform.topMin - 5;
+      const guideHeight = GROUND_Y - guideTop;
+      const leftGuide = platform.x + 3;
+      const rightGuide = platform.x + platform.width - 5;
+      block(leftGuide, guideTop, 2, guideHeight, "#49382f");
+      block(leftGuide, guideTop, 1, guideHeight, "#bd8951");
+      block(rightGuide, guideTop, 2, guideHeight, "#49382f");
+      block(rightGuide + 1, guideTop, 1, guideHeight, "#bd8951");
+
+      for (let linkY = guideTop + 3; linkY < GROUND_Y; linkY += 5) {
+        block(leftGuide, linkY, 2, 1, "#e0bd79");
+        block(rightGuide, linkY + 2, 2, 1, "#e0bd79");
+      }
+
+      drawGear(platform.x + Math.floor(platform.width / 2), guideTop + 2, platform.accent);
+
+      const platformY = Math.round(platform.topY);
+      block(platform.x, platformY, platform.width, PLATFORM_HEIGHT, "#49382f");
+      block(platform.x + 1, platformY, platform.width - 2, 2, platform.accent);
+      block(platform.x + 2, platformY, platform.width - 4, 1, "#f0d18a");
+      block(platform.x + 3, platformY + 3, platform.width - 6, 1, "#674831");
+      for (let slat = platform.x + 7; slat < platform.x + platform.width - 4; slat += 8) {
+        block(slat, platformY + 1, 1, 2, "#49382f");
+      }
     }
   }
 
@@ -313,6 +405,9 @@
   function update(deltaTime) {
     player.animationTime += deltaTime;
     player.hitCooldown = Math.max(0, player.hitCooldown - deltaTime);
+    for (const platform of platforms) {
+      updatePlatform(platform, deltaTime);
+    }
     for (const pendulum of pendulums) {
       updatePendulum(pendulum, deltaTime);
     }
@@ -333,9 +428,7 @@
       player.velocityX = approach(player.velocityX, targetVelocity, acceleration * deltaTime);
     }
 
-    player.velocityY += GRAVITY * deltaTime;
     player.x += player.velocityX * deltaTime;
-    player.y += player.velocityY * deltaTime;
 
     const leftBound = PLAYER_HALF_WIDTH;
     const rightBound = ART_WIDTH - PLAYER_HALF_WIDTH;
@@ -347,12 +440,42 @@
       player.velocityX = Math.min(0, player.velocityX);
     }
 
-    if (player.y >= GROUND_Y) {
-      player.y = GROUND_Y;
+    const previousFeetY = player.y;
+    if (player.supportPlatform && overlapsPlatformHorizontally(player.supportPlatform)) {
+      player.y = player.supportPlatform.topY;
       player.velocityY = 0;
       player.onGround = true;
     } else {
+      player.supportPlatform = null;
+      player.velocityY += GRAVITY * deltaTime;
+      player.y += player.velocityY * deltaTime;
       player.onGround = false;
+
+      if (player.y >= GROUND_Y) {
+        player.y = GROUND_Y;
+        player.velocityY = 0;
+        player.onGround = true;
+      }
+
+      for (const platform of platforms) {
+        if (!overlapsPlatformHorizontally(platform)) continue;
+
+        const landedOnTop = player.velocityY >= 0
+          && previousFeetY <= platform.previousTopY
+          && player.y >= platform.topY;
+        const liftedFromFloor = platform.velocityY < 0
+          && previousFeetY >= platform.previousTopY
+          && previousFeetY - platform.previousTopY <= PLATFORM_HEIGHT + 1
+          && player.y >= platform.topY;
+
+        if (landedOnTop || liftedFromFloor) {
+          player.y = platform.topY;
+          player.velocityY = 0;
+          player.onGround = true;
+          player.supportPlatform = platform;
+          break;
+        }
+      }
     }
 
     for (const pendulum of pendulums) {
@@ -588,8 +711,9 @@
       : 0;
     const y = feetY - SPRITE_HEIGHT - idleBob;
 
-    block(Math.round(player.x - 4), GROUND_Y - 1, 8, 2, "#483a30");
-    block(Math.round(player.x - 2), GROUND_Y - 1, 4, 1, "rgba(224, 185, 113, 0.35)");
+    const shadowY = player.supportPlatform ? player.supportPlatform.topY : GROUND_Y;
+    block(Math.round(player.x - 4), Math.round(shadowY) - 1, 8, 2, "#483a30");
+    block(Math.round(player.x - 2), Math.round(shadowY) - 1, 4, 1, "rgba(224, 185, 113, 0.35)");
 
     if (player.action === "slide") {
       block(x + 2, y + 13, 5, 3, palette.scarf);
@@ -686,6 +810,7 @@
 
   function draw() {
     drawLoft();
+    drawPlatforms();
     drawPendulums();
     drawRacer();
     drawInteractionPrompt();
