@@ -17,6 +17,9 @@
   const PLAYER_FRICTION = 420;
   const SLIDE_SPEED = 96;
   const SLIDE_DURATION = 0.32;
+  const COYOTE_TIME = 0.1;
+  const JUMP_BUFFER_TIME = 0.12;
+  const JUMP_RELEASE_MULTIPLIER = 0.48;
   const PENDULUM_DAMPING = 0.045;
   const TRACK_SLIDE_ACCELERATION = 68;
   const PENDULUM_INTERACTION_RANGE = 12;
@@ -37,6 +40,9 @@
     slideDirection: 1,
     slideTime: 0,
     onGround: true,
+    coyoteTime: COYOTE_TIME,
+    jumpBufferTime: 0,
+    jumpHeld: false,
     animationTime: 0,
     hitCooldown: 0,
     grabbedPendulum: null,
@@ -143,10 +149,9 @@
 
     if (event.code === "Space" || key === "arrowup" || key === "w") {
       event.preventDefault();
-      if (!event.repeat && player.onGround && !player.grabbedPendulum) {
-        player.velocityY = JUMP_VELOCITY;
-        player.onGround = false;
-        player.supportPlatform = null;
+      if (!event.repeat && !player.grabbedPendulum) {
+        player.jumpBufferTime = JUMP_BUFFER_TIME;
+        player.jumpHeld = true;
       }
     }
 
@@ -405,6 +410,10 @@
   function update(deltaTime) {
     player.animationTime += deltaTime;
     player.hitCooldown = Math.max(0, player.hitCooldown - deltaTime);
+    player.jumpBufferTime = Math.max(0, player.jumpBufferTime - deltaTime);
+    player.coyoteTime = player.onGround
+      ? COYOTE_TIME
+      : Math.max(0, player.coyoteTime - deltaTime);
     for (const platform of platforms) {
       updatePlatform(platform, deltaTime);
     }
@@ -480,6 +489,18 @@
 
     for (const pendulum of pendulums) {
       resolvePendulumCollision(pendulum);
+    }
+
+    if (
+      player.jumpBufferTime > 0
+      && player.coyoteTime > 0
+      && !player.grabbedPendulum
+    ) {
+      player.velocityY = JUMP_VELOCITY;
+      player.onGround = false;
+      player.supportPlatform = null;
+      player.coyoteTime = 0;
+      player.jumpBufferTime = 0;
     }
 
     player.action = player.grabbedPendulum
@@ -828,8 +849,20 @@
   }
 
   window.addEventListener("keydown", handleKeyDown);
-  window.addEventListener("keyup", (event) => keysDown.delete(event.key.toLowerCase()));
-  window.addEventListener("blur", () => keysDown.clear());
+  window.addEventListener("keyup", (event) => {
+    const key = event.key.toLowerCase();
+    keysDown.delete(key);
+    if (event.code === "Space" || key === "arrowup" || key === "w") {
+      player.jumpHeld = false;
+      if (player.velocityY < 0) {
+        player.velocityY *= JUMP_RELEASE_MULTIPLIER;
+      }
+    }
+  });
+  window.addEventListener("blur", () => {
+    keysDown.clear();
+    player.jumpHeld = false;
+  });
   window.addEventListener("resize", resizeCanvas);
 
   resizeCanvas();
