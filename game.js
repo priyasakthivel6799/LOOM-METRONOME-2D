@@ -155,12 +155,48 @@
   let gameTime = 0;
   let beatCount = 0;
   let beatPulse = 0;
+  let level = 1;
+  let score = 0;
+  let levelBannerTime = 0;
+  const collectibles = [
+    { x: 43, y: GROUND_Y - 9, color: "#e6bd64", collected: false },
+    { x: 119, y: GROUND_Y - 9, color: "#df755b", collected: false },
+    { x: 202, y: GROUND_Y - 9, color: "#83c6b2", collected: false },
+  ];
+
+  function getDifficultyMultiplier() {
+    return Math.min(2.2, 1 + (level - 1) * 0.12);
+  }
 
   function updateSoundToggle() {
     soundToggle.textContent = audioEnabled ? "Sound on" : "Sound off";
     soundToggle.setAttribute("aria-pressed", String(audioEnabled));
     soundToggle.disabled = !AudioContextType;
     if (!AudioContextType) soundToggle.textContent = "Sound unavailable";
+  }
+
+  function drawCollectibles() {
+    for (const collectible of collectibles) {
+      if (collectible.collected) continue;
+      const bob = Math.round(Math.sin(gameTime * 4 + collectible.x) * 2);
+      block(collectible.x - 1, collectible.y + bob + 1, 9, 10, "#49352a");
+      block(collectible.x, collectible.y + bob, 7, 2, "#f1d59a");
+      block(collectible.x, collectible.y + bob + 2, 7, 5, collectible.color);
+      block(collectible.x + 1, collectible.y + bob + 3, 5, 1, "#fff0bc");
+      block(collectible.x + 1, collectible.y + bob + 6, 5, 2, "#d5ad76");
+      block(collectible.x + 1, collectible.y + bob - 2, 2, 1, "#fff0bc");
+    }
+  }
+
+  function drawLevelBanner() {
+    if (levelBannerTime <= 0) return;
+    block(78, 42, 84, 20, "#49382f");
+    block(80, 44, 80, 16, "#f0e2bd");
+    art.fillStyle = "#49382f";
+    art.font = "6px monospace";
+    art.textAlign = "center";
+    art.textBaseline = "middle";
+    art.fillText(`LEVEL ${level} - THREADS RESET`, 120, 52);
   }
 
   function enableAudio() {
@@ -333,6 +369,43 @@
     }
   }
 
+  function advanceLevel() {
+    level += 1;
+    levelBannerTime = 2.2;
+    for (const collectible of collectibles) {
+      collectible.collected = false;
+    }
+    if (player.grabbedPendulum) releasePendulum();
+    player.x = ART_WIDTH / 2;
+    player.y = GROUND_Y;
+    player.velocityX = 0;
+    player.velocityY = 0;
+    player.onGround = true;
+    player.coyoteTime = COYOTE_TIME;
+    player.jumpBufferTime = 0;
+    player.queuedBeatJump = false;
+    player.slideTime = 0;
+    player.supportPlatform = null;
+  }
+
+  function updateCollectibles() {
+    for (const collectible of collectibles) {
+      if (collectible.collected) continue;
+      const distance = Math.hypot(
+        player.x - collectible.x,
+        player.y - SPRITE_HEIGHT / 2 - (collectible.y + 4)
+      );
+      if (distance > 13) continue;
+      collectible.collected = true;
+      score += 100 * level;
+      playTone(1040, 0.1, "sine", 0.035);
+      spawnBurst(collectible.x + 3, collectible.y + 4, 8, ["#fff0bc", collectible.color, "#d7f36a"], 26, 19);
+    }
+    if (collectibles.every((collectible) => collectible.collected)) {
+      advanceLevel();
+    }
+  }
+
   function drawParticles() {
     for (const particle of particles) {
       if (particle.life / particle.maxLife < 0.45 && Math.floor(particle.life * 30) % 2 === 0) continue;
@@ -363,7 +436,8 @@
     let pivotAcceleration;
     if (player.grabbedPendulum === pendulum) {
       const previousVelocity = pendulum.pivotVelocity;
-      const targetVelocity = getHorizontalInput() * pendulum.slideAmplitude * pendulum.slideRate;
+      const slideRate = pendulum.slideRate * getDifficultyMultiplier();
+      const targetVelocity = getHorizontalInput() * pendulum.slideAmplitude * slideRate;
       pendulum.pivotVelocity = approach(
         pendulum.pivotVelocity,
         targetVelocity,
@@ -383,10 +457,11 @@
         ? (pendulum.pivotVelocity - previousVelocity) / deltaTime
         : 0;
     } else {
-      pendulum.slidePhase += pendulum.slideRate * deltaTime;
+      const slideRate = pendulum.slideRate * getDifficultyMultiplier();
+      pendulum.slidePhase += slideRate * deltaTime;
       pendulum.pivotX = pendulum.homeX + pendulum.slideAmplitude * Math.sin(pendulum.slidePhase);
-      pendulum.pivotVelocity = pendulum.slideAmplitude * pendulum.slideRate * Math.cos(pendulum.slidePhase);
-      pivotAcceleration = -pendulum.slideAmplitude * pendulum.slideRate ** 2 * Math.sin(pendulum.slidePhase);
+      pendulum.pivotVelocity = pendulum.slideAmplitude * slideRate * Math.cos(pendulum.slidePhase);
+      pivotAcceleration = -pendulum.slideAmplitude * slideRate ** 2 * Math.sin(pendulum.slidePhase);
     }
 
     pendulum.pivotAcceleration = pivotAcceleration;
@@ -468,8 +543,9 @@
   function updatePlatform(platform, deltaTime) {
     platform.previousX = platform.x;
     platform.previousTopY = platform.topY;
-    platform.phase += platform.rate * deltaTime;
-    platform.horizontalPhase += platform.horizontalRate * deltaTime;
+    const difficulty = getDifficultyMultiplier();
+    platform.phase += platform.rate * difficulty * deltaTime;
+    platform.horizontalPhase += platform.horizontalRate * difficulty * deltaTime;
     platform.x = platform.baseX + platform.horizontalAmplitude * Math.sin(platform.horizontalPhase);
     platform.topY = platform.centerY + platform.amplitude * Math.sin(platform.phase);
     platform.velocityX = deltaTime > 0
@@ -614,6 +690,7 @@
     player.animationTime += deltaTime;
     player.hitCooldown = Math.max(0, player.hitCooldown - deltaTime);
     player.beatJumpFlash = Math.max(0, player.beatJumpFlash - deltaTime);
+    levelBannerTime = Math.max(0, levelBannerTime - deltaTime);
     player.jumpBufferTime = Math.max(0, player.jumpBufferTime - deltaTime);
     player.coyoteTime = player.onGround
       ? COYOTE_TIME
@@ -705,6 +782,8 @@
     for (const pendulum of pendulums) {
       resolvePendulumCollision(pendulum, player.previousX, previousPlayerY);
     }
+
+    updateCollectibles();
 
     if (
       player.jumpBufferTime > 0
@@ -1053,9 +1132,11 @@
     drawLoft();
     drawPlatforms();
     drawPendulums();
+    drawCollectibles();
     drawRacer();
     drawInteractionPrompt();
     drawBeatCue();
+    drawLevelBanner();
     drawParticles();
     context.clearRect(0, 0, WIDTH, HEIGHT);
     context.drawImage(artCanvas, 0, 0, WIDTH, HEIGHT);
