@@ -20,6 +20,10 @@
   const COYOTE_TIME = 0.1;
   const JUMP_BUFFER_TIME = 0.12;
   const JUMP_RELEASE_MULTIPLIER = 0.48;
+  const METRONOME_BPM = 96;
+  const BEAT_DURATION = 60 / METRONOME_BPM;
+  const BEAT_WINDOW = 0.1;
+  const ON_BEAT_JUMP_MULTIPLIER = 1.18;
   const PENDULUM_DAMPING = 0.045;
   const TRACK_SLIDE_ACCELERATION = 68;
   const PENDULUM_INTERACTION_RANGE = 12;
@@ -43,6 +47,8 @@
     coyoteTime: COYOTE_TIME,
     jumpBufferTime: 0,
     jumpHeld: false,
+    queuedBeatJump: false,
+    beatJumpFlash: 0,
     animationTime: 0,
     hitCooldown: 0,
     grabbedPendulum: null,
@@ -126,10 +132,30 @@
   player.supportPlatform = platforms[1];
 
   let previousTime = 0;
+  let gameTime = 0;
+  let beatCount = 0;
+  let beatPulse = 0;
 
   function block(x, y, width, height, color) {
     art.fillStyle = color;
     art.fillRect(x, y, width, height);
+  }
+
+  function drawBeatCue() {
+    const beat = beatCount % 4;
+    const cueColor = beatPulse > 0 ? "#fff0bc" : "#b89a6a";
+    block(108, 13, 24, 8, "#49382f");
+    block(109, 14, 22, 6, "#74533b");
+    for (let tick = 0; tick < 4; tick += 1) {
+      block(112 + tick * 5, tick === beat ? 14 : 16, 2, tick === beat ? 4 : 2, tick === beat ? cueColor : "#bd8851");
+    }
+    if (player.beatJumpFlash > 0) {
+      art.fillStyle = "#fff0bc";
+      art.font = "5px monospace";
+      art.textAlign = "center";
+      art.textBaseline = "middle";
+      art.fillText("ON BEAT!", Math.round(player.x), Math.round(player.y - SPRITE_HEIGHT - 5));
+    }
   }
 
   function resizeCanvas() {
@@ -152,6 +178,8 @@
       if (!event.repeat && !player.grabbedPendulum) {
         player.jumpBufferTime = JUMP_BUFFER_TIME;
         player.jumpHeld = true;
+        const beatPosition = gameTime % BEAT_DURATION;
+        player.queuedBeatJump = Math.min(beatPosition, BEAT_DURATION - beatPosition) <= BEAT_WINDOW;
       }
     }
 
@@ -408,8 +436,19 @@
   }
 
   function update(deltaTime) {
+    const previousBeat = Math.floor(gameTime / BEAT_DURATION);
+    gameTime += deltaTime;
+    const currentBeat = Math.floor(gameTime / BEAT_DURATION);
+    if (currentBeat > previousBeat) {
+      beatCount += currentBeat - previousBeat;
+      beatPulse = 1;
+    } else {
+      beatPulse = Math.max(0, beatPulse - deltaTime * 4);
+    }
+
     player.animationTime += deltaTime;
     player.hitCooldown = Math.max(0, player.hitCooldown - deltaTime);
+    player.beatJumpFlash = Math.max(0, player.beatJumpFlash - deltaTime);
     player.jumpBufferTime = Math.max(0, player.jumpBufferTime - deltaTime);
     player.coyoteTime = player.onGround
       ? COYOTE_TIME
@@ -496,11 +535,15 @@
       && player.coyoteTime > 0
       && !player.grabbedPendulum
     ) {
-      player.velocityY = JUMP_VELOCITY;
+      player.velocityY = JUMP_VELOCITY * (player.queuedBeatJump ? ON_BEAT_JUMP_MULTIPLIER : 1);
+      if (player.queuedBeatJump) {
+        player.beatJumpFlash = 0.5;
+      }
       player.onGround = false;
       player.supportPlatform = null;
       player.coyoteTime = 0;
       player.jumpBufferTime = 0;
+      player.queuedBeatJump = false;
     }
 
     player.action = player.grabbedPendulum
@@ -835,6 +878,7 @@
     drawPendulums();
     drawRacer();
     drawInteractionPrompt();
+    drawBeatCue();
     context.clearRect(0, 0, WIDTH, HEIGHT);
     context.drawImage(artCanvas, 0, 0, WIDTH, HEIGHT);
   }
