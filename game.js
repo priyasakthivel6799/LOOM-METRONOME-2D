@@ -3,6 +3,8 @@
 
   const WIDTH = 960;
   const HEIGHT = 540;
+  const FIXED_STEP = 1 / 120;
+  const MAX_FRAME_DELTA = 0.1;
   const ART_WIDTH = 240;
   const ART_HEIGHT = 135;
   const PLATFORM_HEIGHT = 4;
@@ -157,6 +159,7 @@
   player.supportPlatform = platforms[1];
 
   let previousTime = 0;
+  let accumulator = 0;
   let gameTime = 0;
   let beatCount = 0;
   let beatPulse = 0;
@@ -165,7 +168,7 @@
   let levelBannerTime = 0;
   const collectibles = [
     { x: 43, y: GROUND_Y - 9, color: "#e6bd64", collected: false },
-    { x: 119, y: GROUND_Y - 9, color: "#df755b", collected: false },
+    { x: 154, y: GROUND_Y - 9, color: "#df755b", collected: false },
     { x: 202, y: GROUND_Y - 9, color: "#83c6b2", collected: false },
   ];
 
@@ -369,17 +372,18 @@
   }
 
   function updateParticles(deltaTime) {
-    for (let index = particles.length - 1; index >= 0; index -= 1) {
+    let writeIndex = 0;
+    for (let index = 0; index < particles.length; index += 1) {
       const particle = particles[index];
       particle.life -= deltaTime;
-      if (particle.life <= 0) {
-        particles.splice(index, 1);
-        continue;
-      }
+      if (particle.life <= 0) continue;
       particle.velocityY += GRAVITY * 0.45 * deltaTime;
       particle.x += particle.velocityX * deltaTime;
       particle.y += particle.velocityY * deltaTime;
+      particles[writeIndex] = particle;
+      writeIndex += 1;
     }
+    particles.length = writeIndex;
   }
 
   function advanceLevel() {
@@ -1159,12 +1163,25 @@
   }
 
   function frame(timestamp) {
-    const deltaTime = previousTime === 0 ? 0 : Math.min((timestamp - previousTime) / 1000, 1 / 30);
+    const elapsed = previousTime === 0
+      ? 0
+      : Math.min((timestamp - previousTime) / 1000, MAX_FRAME_DELTA);
     previousTime = timestamp;
-
-    update(deltaTime);
+    accumulator = Math.min(accumulator + elapsed, MAX_FRAME_DELTA);
+    while (accumulator >= FIXED_STEP) {
+      update(FIXED_STEP);
+      accumulator -= FIXED_STEP;
+    }
     draw();
     window.requestAnimationFrame(frame);
+  }
+
+  function clearInput() {
+    keysDown.clear();
+    player.jumpHeld = false;
+    if (player.velocityY < 0) {
+      player.velocityY *= JUMP_RELEASE_MULTIPLIER;
+    }
   }
 
   soundToggle.addEventListener("click", toggleAudio);
@@ -1181,9 +1198,11 @@
       }
     }
   });
-  window.addEventListener("blur", () => {
-    keysDown.clear();
-    player.jumpHeld = false;
+  window.addEventListener("blur", clearInput);
+  document.addEventListener("visibilitychange", () => {
+    clearInput();
+    previousTime = 0;
+    accumulator = 0;
   });
   window.addEventListener("resize", resizeCanvas);
 
