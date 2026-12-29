@@ -215,7 +215,7 @@
   }
 
   function resolvePendulumCollision(pendulum) {
-    if (player.hitCooldown > 0) return;
+    if (player.hitCooldown > 0 || player.grabbedPendulum) return;
 
     const sliding = player.slideTime > 0;
     const halfWidth = sliding ? 10 : 8;
