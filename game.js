@@ -17,6 +17,7 @@
   const SLIDE_SPEED = 96;
   const SLIDE_DURATION = 0.32;
   const PENDULUM_DAMPING = 0.045;
+  const TRACK_SLIDE_ACCELERATION = 68;
 
   const canvas = document.getElementById("game");
   const context = canvas.getContext("2d");
@@ -36,12 +37,15 @@
     onGround: true,
     animationTime: 0,
     hitCooldown: 0,
+    grabbedPendulum: null,
     action: "idle",
   };
   const pendulums = [
     {
       homeX: 75,
       slideAmplitude: 35,
+      trackMin: 40,
+      trackMax: 110,
       slideRate: 0.52,
       slidePhase: 0.2,
       pivotY: 62,
@@ -54,6 +58,8 @@
     {
       homeX: 165,
       slideAmplitude: 35,
+      trackMin: 130,
+      trackMax: 200,
       slideRate: 0.46,
       slidePhase: 2.3,
       pivotY: 62,
@@ -89,7 +95,7 @@
 
     if (event.code === "Space" || key === "arrowup" || key === "w") {
       event.preventDefault();
-      if (!event.repeat && player.onGround) {
+      if (!event.repeat && player.onGround && !player.grabbedPendulum) {
         player.velocityY = JUMP_VELOCITY;
         player.onGround = false;
       }
@@ -98,13 +104,18 @@
     if (key === "arrowdown" || key === "s" || key === "shift") {
       event.preventDefault();
       keysDown.add(key);
-      if (!event.repeat && player.onGround && player.slideTime === 0) {
+      if (!event.repeat && player.onGround && player.slideTime === 0 && !player.grabbedPendulum) {
         const horizontal = getHorizontalInput();
         player.slideDirection = horizontal || player.facing;
         player.facing = player.slideDirection;
         player.velocityX = player.slideDirection * SLIDE_SPEED;
         player.slideTime = SLIDE_DURATION;
       }
+    }
+
+    if (key === "e") {
+      event.preventDefault();
+      if (!event.repeat) togglePendulumInteraction();
     }
   }
 
@@ -119,14 +130,82 @@
     return Math.max(value - amount, target);
   }
 
+  function getNearestPendulum() {
+    let nearest = null;
+    let nearestDistance = Infinity;
+
+    for (const pendulum of pendulums) {
+      const closestX = Math.max(player.x - PLAYER_HALF_WIDTH, Math.min(pendulum.bobX, player.x + PLAYER_HALF_WIDTH));
+      const closestY = Math.max(player.y - SPRITE_HEIGHT, Math.min(pendulum.bobY, player.y));
+      const distance = Math.hypot(pendulum.bobX - closestX, pendulum.bobY - closestY);
+      if (distance < nearestDistance) {
+        nearest = pendulum;
+        nearestDistance = distance;
+      }
+    }
+
+    return nearestDistance <= 12 ? nearest : null;
+  }
+
+  function releasePendulum() {
+    const pendulum = player.grabbedPendulum;
+    if (!pendulum) return;
+
+    const normalizedPosition = (pendulum.pivotX - pendulum.homeX) / pendulum.slideAmplitude;
+    const phase = Math.asin(Math.max(-1, Math.min(1, normalizedPosition)));
+    pendulum.slidePhase = pendulum.pivotVelocity < 0 ? Math.PI - phase : phase;
+    player.grabbedPendulum = null;
+    player.velocityX = 0;
+  }
+
+  function togglePendulumInteraction() {
+    if (player.grabbedPendulum) {
+      releasePendulum();
+      return;
+    }
+
+    const pendulum = getNearestPendulum();
+    if (!pendulum) return;
+
+    player.grabbedPendulum = pendulum;
+    player.velocityX = 0;
+    player.slideTime = 0;
+  }
+
   function updatePendulum(pendulum, deltaTime) {
-    pendulum.slidePhase += pendulum.slideRate * deltaTime;
-    pendulum.pivotX = pendulum.homeX + pendulum.slideAmplitude * Math.sin(pendulum.slidePhase);
-    pendulum.pivotVelocity = pendulum.slideAmplitude * pendulum.slideRate * Math.cos(pendulum.slidePhase);
-    const pivotAcceleration = -pendulum.slideAmplitude * pendulum.slideRate ** 2 * Math.sin(pendulum.slidePhase);
+    let pivotAcceleration;
+    if (player.grabbedPendulum === pendulum) {
+      const previousVelocity = pendulum.pivotVelocity;
+      const targetVelocity = getHorizontalInput() * pendulum.slideAmplitude * pendulum.slideRate;
+      pendulum.pivotVelocity = approach(
+        pendulum.pivotVelocity,
+        targetVelocity,
+        TRACK_SLIDE_ACCELERATION * deltaTime
+      );
+      pendulum.pivotX += pendulum.pivotVelocity * deltaTime;
+
+      if (pendulum.pivotX <= pendulum.trackMin) {
+        pendulum.pivotX = pendulum.trackMin;
+        pendulum.pivotVelocity = Math.max(0, pendulum.pivotVelocity);
+      } else if (pendulum.pivotX >= pendulum.trackMax) {
+        pendulum.pivotX = pendulum.trackMax;
+        pendulum.pivotVelocity = Math.min(0, pendulum.pivotVelocity);
+      }
+
+      pivotAcceleration = deltaTime > 0
+        ? (pendulum.pivotVelocity - previousVelocity) / deltaTime
+        : 0;
+    } else {
+      pendulum.slidePhase += pendulum.slideRate * deltaTime;
+      pendulum.pivotX = pendulum.homeX + pendulum.slideAmplitude * Math.sin(pendulum.slidePhase);
+      pendulum.pivotVelocity = pendulum.slideAmplitude * pendulum.slideRate * Math.cos(pendulum.slidePhase);
+      pivotAcceleration = -pendulum.slideAmplitude * pendulum.slideRate ** 2 * Math.sin(pendulum.slidePhase);
+    }
+
+    pendulum.pivotAcceleration = pivotAcceleration;
     const angularAcceleration = (
       -GRAVITY * Math.sin(pendulum.angle)
-      - pivotAcceleration * Math.cos(pendulum.angle)
+      - pendulum.pivotAcceleration * Math.cos(pendulum.angle)
     ) / pendulum.length - PENDULUM_DAMPING * pendulum.angularVelocity;
 
     pendulum.angularVelocity += angularAcceleration * deltaTime;
@@ -150,6 +229,7 @@
     const bobVelocityX = pendulum.pivotVelocity
       + pendulum.length * Math.cos(pendulum.angle) * pendulum.angularVelocity;
     const direction = Math.sign(player.x - pendulum.bobX) || -Math.sign(bobVelocityX) || 1;
+    releasePendulum();
     player.velocityX = direction * 84;
     player.velocityY = -45;
     player.onGround = false;
